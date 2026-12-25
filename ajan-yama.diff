@@ -1,0 +1,68 @@
+--- v105-orijinal
++++ v105-ajan-yama
+@@ -15034,7 +15034,7 @@
+                 const model = pool[i];
+                 if (i > 0 && o.onTry) { try { o.onTry(model, pool[i - 1]); } catch (x) {} }
+                 for (let attempt = 0; attempt < 2; attempt++) {
+-                    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), auto ? ((aiBadGet(prov) || {})[model] ? 20000 : (o && /^agent/.test(String(o.purpose || '')) ? 25000 : 45000)) : 90000);   // daha önce cevap vermeyen modele kısa süre
++                    const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), auto ? ((aiBadGet(prov) || {})[model] ? (o && /^agent/.test(String(o.purpose || '')) ? 30000 : 20000) : (o && /^agent/.test(String(o.purpose || '')) ? 60000 : 45000)) : 90000);   // daha önce cevap vermeyen modele kısa süre
+                     const ta = Date.now();
+                     try {
+                         const text = await aiCallOnce(prov, key, model, o.system, o.turns, temp, ctl.signal);
+@@ -15872,8 +15872,13 @@
+ 
+         class CSParse {
+             static json(text) {
+-                let t = String(text || '').trim();
+-                const fence = /```(?:json)?\s*\n([\s\S]*?)```/i.exec(t); if (fence && fence[1].trim()[0] === '{') t = fence[1].trim();
++                // v105-yama: çit (```json) içinde ``` geçen içerik (README vb.) JSON'u kesiyordu; çit çözümlenemezse tüm metne düş
++                const t0 = String(text || '').trim();
++                const fence = /```(?:json)?\s*\n([\s\S]*?)```/i.exec(t0);
++                if (fence && fence[1].trim()[0] === '{') { const r = CSParse.json1(fence[1].trim()); if (r) return r; }
++                return CSParse.json1(t0);
++            }
++            static json1(t) {
+                 const a = t.indexOf('{'); if (a < 0) return null;
+                 let depth = 0, inStr = false, esc = false, end = -1;
+                 for (let i = a; i < t.length; i++) { const c = t[i]; if (inStr) { if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false; } else if (c === '"') inStr = true; else if (c === '{') depth++; else if (c === '}') { depth--; if (depth === 0) { end = i; break; } } }
+@@ -16392,7 +16397,7 @@
+                 this.tools.askN = 0; this.tools.criticSeen = null; this.ws.open(); this.ws.add('info', (opt.retry ? '🔁 Yeniden deneme' : opt.heal ? '🩺 Öz-onarım' : '🎯 Görev') + ': ' + goal.slice(0, 160), goal);
+                 if (this.recalled.length) this.ws.add('info', '🧬 ' + this.recalled.length + ' geçmiş ders uygulanıyor', this.recalled.map(l => '- ' + l.text).join('\n'));
+                 const turns = [{ role: 'user', text: 'GÖREV:\n' + goal + '\n\nPROJE DOSYALARI:\n' + axFirstTurn(() => this.tools.listDirectory()) + '\n\nİlk adımını JSON olarak ver.' }];
+-                let readBonus = 0, step = 0, finished = false, verified = false, summary = '', reason = '', badJson = 0, sameCall = '', sameN = 0, gate = 0, extended = 0, vNotes = [];
++                let readBonus = 0, step = 0, finished = false, verified = false, summary = '', reason = '', badJson = 0, sameCall = '', sameN = 0, gate = 0, extended = 0, vNotes = [], noWriteNudge = 0, mutated = false;
+                 const toolErrs = [], gateFails = [], log = []; let errSeen = '', fixThought = '', lastThought = ''; this.lastModel = '';
+                 let planCancel = false;
+                 try {
+@@ -16433,6 +16438,14 @@
+                         this.ws.add('act', 'Adım ' + step + ' · 🔧 ' + st.action + ' ' + argsTxt);
+                         log.push('adım ' + step + ': ' + st.action + (st.args.path ? ' ' + st.args.path : '') + ' — ' + (st.thought || '').slice(0, 80));
+                         if (st.action === 'finish') {
++                            // v105-yama: hiçbir dosya yazılmadan/değiştirilmeden "bitti" denirse bir kez geri çevir (yanlış başarı raporunu önler)
++                            if (!this.written.size && !mutated && noWriteNudge < 1) {
++                                noWriteNudge++;
++                                this.ws.add('err', '⚠ "finish" reddedildi: hiç dosya yazılmadı ya da değiştirilmedi');
++                                if (step >= MAX) { MAX = step + 1; this.ws.add('info', '➕ Dosya yazılmadığı için adım sınırı +1'); }
++                                turns.push({ role: 'user', text: 'GÖZLEM (finish REDDEDİLDİ): Bu çalışmada hiçbir dosya yazmadın ya da değiştirmedin. Hedef bir değişiklik gerektiriyorsa önce writeFile / patchFile ile yap, sonra finish ver. Gerçekten değişiklik gerekmiyorsa (yalnızca soru ya da inceleme) summary alanında nedenini açıkça yaz ve tekrar finish ver.' });
++                                continue;
++                            }
+                             summary = String(st.args.summary || st.thought || '').slice(0, 600);
+                             agentStatus('🧪 Otomatik doğrulama çalışıyor…');
+                             const vr = await this.verify();
+@@ -16454,6 +16467,7 @@
+                         let obs;
+                         try { agentStatus('🧠 ReAct adım ' + step + '/' + MAX + ': ' + st.action + '…'); obs = String(await this.tools.call(st.action, st.args)); this.ws.add('obs', '   👁 Gözlem: ' + obs.split('\n')[0].slice(0, 140), obs); }
+                         catch (e) { obs = 'ARAÇ HATASI: ' + (e.message || e); toolErrs.push(obs); this.ws.add('err', '   ✗ ' + obs, obs); }
++                        if (!/^ARAÇ HATASI/.test(obs) && /^(writeFile|patchFile|patchFiles|deleteFile|renameFile|formatFile|fixLibraries)$/.test(st.action)) mutated = true;   // v105-yama
+                         if (/^HATA VAR/.test(obs) && !errSeen) errSeen = obs.replace(/^HATA VAR:\s*/, '').replace(/\s+/g, ' ').slice(0, 200);
+                         if (st.action === 'writeFile' && errSeen && !/^ARAÇ HATASI/.test(obs)) fixThought = st.thought;
+                         if (this.heal && !errSeen && step === 1) errSeen = goal.split('\n').find(l => /^Hata:/.test(l)) || '';
+@@ -16471,7 +16485,7 @@
+                 const wr = Array.from(this.written), stopped = /durdurdun/.test(reason);
+                 let tail = '';
+                 if (!finished && errorActive && wr.length) tail = '\n⚠ Önizlemede hata sürüyor; "↩ Geri al" ile ajan öncesine dönebilirsin.';
+-                aiMsgs.push({ role: 'model', text: '🧠 Ajan ' + (finished ? 'işi bitirdi' + (verified ? ' ve doğruladı ✅' : '') : 'durdu (' + reason + ')') + ' — ' + Math.min(step, MAX) + ' adım' + (wr.length ? ', yazılan: ' + wr.join(', ') : '') + '.' + (summary ? '\n' + summary : '') + (finished && vNotes.length ? '\nDoğrulama: ' + vNotes.join(', ') + '.' : '') + tail + '\nAjan çalışma alanında adımları görebilir, "↩ Geri al" ile ajan öncesine dönebilirsin.' });
++                aiMsgs.push({ role: 'model', text: '🧠 Ajan ' + (finished ? 'işi bitirdi' + (verified ? ' ve doğruladı ✅' : '') : 'durdu (' + reason + ')') + ' — ' + Math.min(step, MAX) + ' adım' + (wr.length ? ', yazılan: ' + wr.join(', ') : (finished && !mutated ? ', dosya değişmedi' : '')) + '.' + (summary ? '\n' + summary : '') + (finished && vNotes.length ? '\nDoğrulama: ' + vNotes.join(', ') + '.' : '') + tail + '\nAjan çalışma alanında adımları görebilir, "↩ Geri al" ile ajan öncesine dönebilirsin.' });
+                 const info = { goal: opt.retry ? goal.split('\n\nÖNCEKİ')[0] : goal, outcome: finished ? 'ok' : 'fail', reason, steps: Math.min(step, MAX), model: this.lastModel, errSeen, fixThought, toolErrs, gateFails, recalled: this.recalled.map(l => l.id), heal: this.heal, verified };
+                 agent.running = false; aiBusy = false; aiThink = ''; agentStatus('');
+                 info.at = Date.now(); this.lastRun = info;
