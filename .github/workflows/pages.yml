@@ -32,7 +32,8 @@ jobs:
       - name: Stage Pages artifact
         run: |
           mkdir -p _site
-          cp dist/CodeStudio-Mobile-IDE.html _site/index.html
+          cp -r dist/. _site/
+          mv _site/CodeStudio-Mobile-IDE.html _site/index.html
           touch _site/.nojekyll
 
       - name: Configure GitHub Pages
