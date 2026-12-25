@@ -35,6 +35,11 @@ function build() {
   fs.mkdirSync(path.dirname(outFull), { recursive: true });
   fs.writeFileSync(outFull, html, 'utf8');
 
+  const publicDir = path.join(ROOT, 'public');
+  if (!outArg && fs.existsSync(publicDir)) {
+    fs.cpSync(publicDir, path.dirname(outFull), { recursive: true });
+  }
+
   const kb = (Buffer.byteLength(html, 'utf8') / 1024).toFixed(1);
   console.log(`✅ Build tamamlandı: ${outRel} (${kb} KB, ${manifest.js.length} JS modülü, ${Date.now() - t0} ms)`);
   return outFull;
