@@ -159,20 +159,23 @@
         const wfKind = (r) => /pages\.yml$/.test(r.path || '') ? 'web' : /release\.yml$/.test(r.path || '') ? 'release' : /store-assets\.yml$/.test(r.path || '') ? 'store' : /backend\.yml$/.test(r.path || '') ? 'backend' : /frontend-check\.yml$/.test(r.path || '') ? 'frontend' : /desktop\.yml$/.test(r.path || '') ? 'desktop' : 'apk';
         async function pollGhRuns(token, base, sha, owner, name, branch, kind) {
             const my = ghPoll, started = Date.now(), every = window.__GH_POLL_MS || 8000;
-            ghLog(kind === 'web' ? 'Web yayını takip ediliyor...' : kind === 'desktop' ? 'Masaüstü derlemesi takip ediliyor (3 işletim sistemi, 5-10 dk sürebilir)...' : kind === 'release' ? 'İmzalı sürüm derlemesi takip ediliyor (APK + AAB, 5-10 dk sürebilir)...' : kind === 'store' ? 'Ekran görüntüleri üretiliyor (3-6 dk sürebilir)...' : 'APK derlemesi takip ediliyor...');
+            const trackMsg = kind === 'web' ? 'Web yayını takip ediliyor…' : kind === 'desktop' ? 'Masaüstü derlemesi takip ediliyor (5-10 dk)…' : kind === 'release' ? 'İmzalı sürüm derlemesi takip ediliyor (5-10 dk)…' : kind === 'store' ? 'Ekran görüntüleri üretiliyor (3-6 dk)…' : 'APK derlemesi takip ediliyor…';
+            ghLog(trackMsg);
+            try { ghStatus('running', trackMsg); } catch (e) {}
             let last = '';
             while (my === ghPoll) {
-                if (Date.now() - started > 15 * 60000) return ghLog('Takip süresi doldu; durumu Actions sayfasından bak.');
+                if (Date.now() - started > 15 * 60000) { try { ghStatus('warn', 'Takip süresi doldu; durumu Actions sayfasından kontrol et.'); } catch (e) {} return ghLog('Takip süresi doldu; durumu Actions sayfasından bak.'); }
                 let run = null;
                 try { run = ((await ghApi(token, 'GET', base + '/actions/runs?head_sha=' + sha + '&per_page=10')).workflow_runs || []).find(r => wfKind(r) === kind && ((kind !== 'desktop' && kind !== 'release' && kind !== 'store') || !r.created_at || Date.parse(r.created_at) >= ghPollSince)); }
-                catch (e) { return ghLog('Durum alınamadı: ' + e.message); }
+                catch (e) { try { ghStatus('error', 'Durum alınamadı: ' + e.message); } catch (x) {} return ghLog('Durum alınamadı: ' + e.message); }
                 if (!run) {
                     if (Date.now() - started > 150000) {
+                        try { ghStatus('warn', '2 dakikada derleme başlamadı; Actions sayfasını kontrol et.'); } catch (e) {}
                         return ghLog('2 dakikada derleme başlamadı. Dal adı "main" mi? Depoda Actions açık mı? Actions sayfasını kontrol et.');
                     }
                 } else if (run.status === 'completed') {
                     try { hubMark(kind, run.conclusion, run.html_url); } catch (e) {}
-                    if (run.conclusion === 'success') { try { wzNotify('ok', (WZ_KIND[kind] || 'Derleme') + ' hazır'); } catch (e) {} }
+                    if (run.conclusion === 'success') { try { wzNotify('ok', (WZ_KIND[kind] || 'Derleme') + ' hazır'); } catch (e) {} try { ghStatus('success', (WZ_KIND[kind] || 'İşlem') + ' başarıyla tamamlandı!'); } catch (e) {} }
                     if (run.conclusion === 'success' && kind === 'desktop') {
                         let rel = null;
                         try { if (run.run_number) rel = await ghApi(token, 'GET', base + '/releases/tags/desktop-' + run.run_number); } catch (e) {}
@@ -202,6 +205,7 @@
                     } else if (run.conclusion === 'success' && kind === 'web') {
                         const u = await webUrl(token, base, owner, name);
                         ghLog('✓ Site yayında! ' + u + (/\n  smoke:\n/.test(String(project.files['.github/workflows/pages.yml'] || '')) ? ' (açılış testi geçti)' : ''));
+                        try { ghStatus('success', 'Site yayında: ' + u); } catch (e) {}
                         showApkQr(u, 'web');
                         ghLink('Siteyi aç', u);
                     } else if (run.conclusion === 'success') {
@@ -215,14 +219,16 @@
                         if (url) { ghLog('✓ APK hazır! QR kodu telefonunla okut ya da bağlantıyı paylaş.'); showApkQr(url); }
                         else ghLog('✓ APK hazır! Release bulunamadı; Run sayfasında "Artifacts" bölümünden app-debug-apk dosyasını indir, ZIP\'ten çıkan app-debug.apk\'yı telefona kur.');
                     } else {
-                        ghLog('✗ ' + (kind === 'web' ? 'Yayın' : kind === 'backend' ? 'Arka yüz doğrulaması' : 'Derleme') + ' başarısız (' + run.conclusion + '). Nedeni araştırılıyor...');
+                        const failTxt = (kind === 'web' ? 'Yayın' : kind === 'backend' ? 'Arka yüz doğrulaması' : 'Derleme') + ' başarısız (' + run.conclusion + '). Nedeni araştırılıyor…';
+                        ghLog('✗ ' + failTxt);
+                        try { ghStatus('error', failTxt); } catch (e) {}
                         try { await showBuildFailure(token, base, run, kind); } catch (e) { ghLog('Günlük okunamadı; Run sayfasındaki günlüğe bak.'); }
                     }
                     ghLink('Run sayfası', run.html_url);
                     return;
                 } else {
-                    const msg = 'Derleniyor... (' + run.status + ')';
-                    if (msg !== last) { ghLog(msg); last = msg; }
+                    const msg = (kind === 'web' ? 'Web yayını çalışıyor…' : 'Derleniyor…') + ' (' + run.status + ')';
+                    if (msg !== last) { ghLog(msg); try { ghStatus('running', msg); } catch (e) {} last = msg; }
                 }
                 await ghSleep(every);
             }

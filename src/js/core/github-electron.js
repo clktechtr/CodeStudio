@@ -6,6 +6,55 @@
         let ghTokenMem = null;
         let ghHasToken = false;
         let ghPoll = 0;
+        let ghBusy = false;
+        const GH_ACTION_BTNS = ['wzRepoBtn', 'wzRepoPagesBtn', 'ghOneClick', 'ghWebBtn', 'wzPlayBtn', 'ghDesktopBtn', 'ghPushBtn'];
+
+        function ghStatus(state, msg) {
+            const el = $('ghLiveStatus');
+            if (!el) return;
+            if (!msg) { el.classList.add('hidden'); el.textContent = ''; el.dataset.state = 'idle'; return; }
+            el.dataset.state = state || 'running';
+            el.classList.remove('hidden');
+            el.textContent = '';
+            const ic = document.createElement('span');
+            if (state === 'running') ic.className = 'cs-spin';
+            else {
+                ic.className = 'font-bold shrink-0';
+                ic.textContent = state === 'success' ? '✓' : state === 'error' ? '✗' : '⚠';
+            }
+            const tx = document.createElement('span');
+            tx.className = 'min-w-0 break-words font-medium';
+            tx.textContent = msg;
+            el.appendChild(ic);
+            el.appendChild(tx);
+        }
+
+        function ghSetBusy(active, activeBtnId, label) {
+            ghBusy = !!active;
+            GH_ACTION_BTNS.forEach(id => {
+                const b = $(id);
+                if (!b) return;
+                if (active) {
+                    if (!b.dataset.origHtml) b.dataset.origHtml = b.innerHTML;
+                    b.disabled = true;
+                    b.setAttribute('aria-busy', id === activeBtnId ? 'true' : 'false');
+                    if (id === activeBtnId && label) {
+                        b.textContent = '';
+                        const sp = document.createElement('span');
+                        sp.className = 'cs-spin mr-1.5';
+                        b.appendChild(sp);
+                        b.appendChild(document.createTextNode(label));
+                    }
+                } else {
+                    b.disabled = false;
+                    b.removeAttribute('aria-busy');
+                    if (b.dataset.origHtml) {
+                        b.innerHTML = b.dataset.origHtml;
+                        delete b.dataset.origHtml;
+                    }
+                }
+            });
+        }
 
         async function secureKey(create) {
             let k = await idbGet('tokenKey', 'secure');
@@ -124,12 +173,14 @@
         function utf8ToB64(str) { return btoa(unescape(encodeURIComponent(str))); }
 
         async function pushToGitHub(opts) {
+            if (ghBusy) { toast('⏳ Şu an bir GitHub işlemi devam ediyor…'); return false; }
             const web = !!(opts && opts.web === true);
             const desktop = !!(opts && opts.desktop === true);
             const release = !!(opts && opts.release === true);
             const store = !!(opts && opts.store === true);
+            const activeBtnId = (opts && opts.btnId) || (web ? 'ghWebBtn' : desktop ? 'ghDesktopBtn' : release ? 'wzPlayBtn' : 'wzRepoBtn');
+            const busyLabel = web ? 'GitHub Pages\'e yayınlanıyor…' : desktop ? 'Masaüstü paketi gönderiliyor…' : release ? 'İmzalı sürüm gönderiliyor…' : 'GitHub\'a gönderiliyor…';
             hideBuildFail();
-            const btn = $('ghPushBtn');
             $('ghLog').textContent = '';
             $('ghLinks').textContent = '';
             const token = await loadGhToken();
@@ -142,13 +193,14 @@
             const message = $('ghMsg').value.trim() || 'CodeStudio ile güncellendi';
             if (!(await secGate())) return;
             saveGhSettings();
-            btn.disabled = true;
+            ghSetBusy(true, activeBtnId, busyLabel);
+            ghStatus('running', 'Depo kontrol ediliyor…');
             $('ghLog').textContent = '';
             $('ghLinks').textContent = '';
             ghPoll++;
             const base = '/repos/' + owner + '/' + name;
             const hasWorkflow = Object.keys(project.files).some(n => /^\.github\/workflows\//.test(n));
-            let step = '', pushOk = false;
+            let step = '', pushOk = false, entries = [];
             try {
                 step = 'depo';
                 ghLog('Depo kontrol ediliyor...');
@@ -158,6 +210,7 @@
                     if (e.status === 404 && $('ghCreate').checked) {
                         const me = await ghApi(token, 'GET', '/user');
                         if (me.login.toLowerCase() !== owner.toLowerCase()) throw new Error('Otomatik oluşturma yalnızca kendi hesabında çalışır.');
+                        ghStatus('running', 'Depo oluşturuluyor…');
                         ghLog('Depo yok; ' + ((web || ($('ghPublic') && $('ghPublic').checked)) ? 'herkese açık' : 'gizli') + ' depo oluşturuluyor...');
                         info = await ghApi(token, 'POST', '/user/repos', { name, private: !(web || ($('ghPublic') && $('ghPublic').checked)), auto_init: true });
                     } else throw e;
@@ -166,6 +219,7 @@
                 if (web && info.private) throw new Error('Web yayını (GitHub Pages) ücretsiz hesapta yalnızca herkese açık depolarda çalışır ve "' + name + '" gizli. GitHub\'da depo → Settings → Danger Zone → Change visibility ile herkese açık yap, ya da yeni bir depo adı yaz (otomatik herkese açık oluşturulur). Dikkat: kaynak kodun herkese görünür olur.');
 
                 step = 'dal';
+                ghStatus('running', 'Dal ve son commit kontrol ediliyor…');
                 let parent = null, createRef = false;
                 try { parent = (await ghApi(token, 'GET', base + '/git/ref/heads/' + branch)).object.sha; }
                 catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
@@ -175,6 +229,7 @@
                     catch (e) { if (e.status !== 404 && e.status !== 409) throw e; }
                     if (def) { parent = def; createRef = true; ghLog('"' + branch + '" dalı yok; "' + info.default_branch + '" dalından oluşturulacak.'); }
                     else {
+                        ghStatus('running', 'Depo boş; ilk commit oluşturuluyor…');
                         ghLog('Depo boş; ilk commit oluşturuluyor...');
                         const r = await ghApi(token, 'PUT', base + '/contents/README.md', { message: 'İlk commit', content: utf8ToB64('# ' + name + '\n'), branch });
                         parent = r.commit.sha;
@@ -182,7 +237,11 @@
                 }
                 const linked = !!(project.gh && project.gh.repo.toLowerCase() === (owner + '/' + name).toLowerCase() && project.gh.branch === branch);
                 if (linked && project.gh.baseSha && parent !== project.gh.baseSha) {
-                    if (!(await askConfirm('GitHub\'da yeni değişiklik var', 'Bu projeyi açtığından beri depoda başka commit yapılmış. Devam edersen dosyaların GitHub\'daki aynı dosyaların üzerine yazılır (birleştirme yapılmaz). Devam edilsin mi?', 'Üzerine yaz'))) { ghLog('İptal edildi: depoda yeni değişiklik var.'); return false; }
+                    if (!(await askConfirm('GitHub\'da yeni değişiklik var', 'Bu projeyi açtığından beri depoda başka commit yapılmış. Devam edersen dosyaların GitHub\'daki aynı dosyaların üzerine yazılır (birleştirme yapılmaz). Devam edilsin mi?', 'Üzerine yaz'))) {
+                        ghLog('İptal edildi: depoda yeni değişiklik var.');
+                        ghStatus('warn', 'İptal edildi: depoda yeni değişiklik var.');
+                        return false;
+                    }
                 }
                 const onlyChanged = linked && !!project.gh.hashes && parent === project.gh.baseSha;
                 const parentCommit = await ghApi(token, 'GET', base + '/git/commits/' + parent);
@@ -190,18 +249,26 @@
 
                 if (web) {
                     step = 'pages';
+                    ghStatus('running', 'GitHub Pages ayarları kontrol ediliyor…');
                     await ensurePages(token, base);
                 }
                 step = 'dosyalar';
-                let names = Object.keys(project.files).concat(Object.keys(project.bins || {})); const entries = [];
+                let names = Object.keys(project.files).concat(Object.keys(project.bins || {}));
                 if (onlyChanged) { const cur = pmHashes(project); names = names.filter(n => project.gh.hashes[n] !== cur[n]); }
-                ghLog(names.length + (onlyChanged ? ' değişen dosya yükleniyor...' : ' dosya yükleniyor...'));
-                for (let i = 0; i < names.length; i += 4) {
-                    const chunk = names.slice(i, i + 4);
-                    const res = await Promise.all(chunk.map(n => has(project.files, n)
-                        ? ghApi(token, 'POST', base + '/git/blobs', { content: project.files[n], encoding: 'utf-8' })
-                        : ghApi(token, 'POST', base + '/git/blobs', { content: project.bins[n], encoding: 'base64' })));
-                    chunk.forEach((n, j) => entries.push({ path: n, mode: '100644', type: 'blob', sha: res[j].sha }));
+                if (names.length) {
+                    ghLog(names.length + (onlyChanged ? ' değişen dosya yükleniyor...' : ' dosya yükleniyor...'));
+                    ghStatus('running', 'Dosyalar yükleniyor (0/' + names.length + ')…');
+                    for (let i = 0; i < names.length; i += 4) {
+                        const chunk = names.slice(i, i + 4);
+                        const res = await Promise.all(chunk.map(n => has(project.files, n)
+                            ? ghApi(token, 'POST', base + '/git/blobs', { content: project.files[n], encoding: 'utf-8' })
+                            : ghApi(token, 'POST', base + '/git/blobs', { content: project.bins[n], encoding: 'base64' })));
+                        chunk.forEach((n, j) => entries.push({ path: n, mode: '100644', type: 'blob', sha: res[j].sha }));
+                        ghStatus('running', 'Dosyalar yükleniyor (' + Math.min(i + chunk.length, names.length) + '/' + names.length + ')…');
+                    }
+                } else {
+                    ghLog('Değişen dosya yok; silinen dosyalar kontrol ediliyor...');
+                    ghStatus('running', 'Değişiklikler kontrol ediliyor…');
                 }
                 if ($('ghMirror').checked) {
                     const t = await ghApi(token, 'GET', base + '/git/trees/' + baseTree + '?recursive=1');
@@ -217,35 +284,73 @@
                     if (gone.length) ghLog(gone.length + ' silinen dosya depodan kaldırılacak.');
                 }
                 step = 'commit';
+                if (!entries.length) {
+                    ghLog('✓ Değişiklik yok; depo zaten güncel.');
+                    ghLink('Actions sayfası', 'https://github.com/' + owner + '/' + name + '/actions');
+                    try { pmAfterPush(owner, name, branch, parent); } catch (e) {}
+                    pushOk = true;
+                    if (web) {
+                        const u = await webUrl(token, base, owner, name);
+                        let dispatched = false;
+                        try {
+                            ghPollSince = Date.now() - 60000;
+                            ghStatus('running', 'GitHub Pages yayını tetikleniyor…');
+                            await ghApi(token, 'POST', base + '/actions/workflows/pages.yml/dispatches', { ref: branch });
+                            dispatched = true;
+                            ghLog('Pages yayını yeniden başlatıldı.');
+                        } catch (de) {
+                            ghLog('Site adresi: ' + u);
+                            showApkQr(u, 'web');
+                            ghLink('Siteyi aç', u);
+                            ghStatus('success', 'Depo güncel · Site: ' + u);
+                        }
+                        if (dispatched) { ghSetBusy(false); await pollGhRuns(token, base, parent, owner, name, branch, 'web'); }
+                    } else if (desktop) {
+                        ghSetBusy(false); await startDesktopRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'desktop');
+                    } else if (store) {
+                        ghSetBusy(false); await startStoreRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'store');
+                    } else if (release) {
+                        ghSetBusy(false); await startReleaseRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'release');
+                    } else {
+                        ghStatus('success', 'Değişiklik yok; depo zaten güncel.');
+                    }
+                    return true;
+                }
+                ghStatus('running', 'Commit oluşturuluyor (' + entries.length + ' dosya)…');
                 const tree = await ghApi(token, 'POST', base + '/git/trees', { base_tree: baseTree, tree: entries });
                 if (tree.sha === baseTree) {
                     ghLog('✓ Değişiklik yok; depo zaten güncel.');
-                    if (web) { const u = await webUrl(token, base, owner, name); ghLog('Site adresi: ' + u); showApkQr(u, 'web'); }
-                    if (desktop) { await startDesktopRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'desktop'); }
-                    if (store) { await startStoreRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'store'); }
-                    else if (release) { await startReleaseRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'release'); }
+                    if (web) { const u = await webUrl(token, base, owner, name); ghLog('Site adresi: ' + u); showApkQr(u, 'web'); ghStatus('success', 'Depo güncel · Site: ' + u); }
+                    else { ghStatus('success', 'Değişiklik yok; depo zaten güncel.'); }
+                    if (desktop) { ghSetBusy(false); await startDesktopRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'desktop'); }
+                    if (store) { ghSetBusy(false); await startStoreRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'store'); }
+                    else if (release) { ghSetBusy(false); await startReleaseRun(token, base, branch); await pollGhRuns(token, base, parent, owner, name, branch, 'release'); }
                     ghLink('Actions sayfası', 'https://github.com/' + owner + '/' + name + '/actions');
                     try { pmAfterPush(owner, name, branch, parent); } catch (e) {}
                     pushOk = true; return true;
                 }
                 const nc = await ghApi(token, 'POST', base + '/git/commits', { message, tree: tree.sha, parents: [parent] });
+                ghStatus('running', '"' + branch + '" dalı güncelleniyor…');
                 if (createRef) await ghApi(token, 'POST', base + '/git/refs', { ref: 'refs/heads/' + branch, sha: nc.sha });
                 else await ghApi(token, 'PATCH', base + '/git/refs/heads/' + branch, { sha: nc.sha });
                 ghLog('✓ Gönderildi: ' + nc.sha.slice(0, 7) + ' (' + branch + ')');
+                ghStatus('success', 'Gönderildi: ' + nc.sha.slice(0, 7) + ' (' + branch + ')');
                 pushOk = true; try { pmAfterPush(owner, name, branch, nc.sha); } catch (e) {}
                 ghLink('Commit', 'https://github.com/' + owner + '/' + name + '/commit/' + nc.sha);
                 ghLink('Actions', 'https://github.com/' + owner + '/' + name + '/actions');
-                if (desktop) { btn.disabled = false; await startDesktopRun(token, base, branch); await pollGhRuns(token, base, nc.sha, owner, name, branch, 'desktop'); }
-                else if (store) { btn.disabled = false; await startStoreRun(token, base, branch); await pollGhRuns(token, base, nc.sha, owner, name, branch, 'store'); }
-                else if (release) { btn.disabled = false; await startReleaseRun(token, base, branch); await pollGhRuns(token, base, nc.sha, owner, name, branch, 'release'); }
-                else if (hasWorkflow) { btn.disabled = false; await pollGhRuns(token, base, nc.sha, owner, name, branch, (opts && opts.kind) || (web ? 'web' : 'apk')); }
+                if (desktop) { ghSetBusy(false); await startDesktopRun(token, base, branch); await pollGhRuns(token, base, nc.sha, owner, name, branch, 'desktop'); }
+                else if (store) { ghSetBusy(false); await startStoreRun(token, base, branch); await pollGhRuns(token, base, nc.sha, owner, name, branch, 'store'); }
+                else if (release) { ghSetBusy(false); await startReleaseRun(token, base, branch); await pollGhRuns(token, base, nc.sha, owner, name, branch, 'release'); }
+                else if (hasWorkflow) { ghSetBusy(false); await pollGhRuns(token, base, nc.sha, owner, name, branch, (opts && opts.kind) || (web ? 'web' : 'apk')); }
             } catch (e) {
                 ghLog('✗ ' + e.message);
+                ghStatus('error', e.message);
                 try { wzReportPushError(e, step); } catch (x) {}
-                if (hasWorkflow && ['commit', 'dosyalar'].includes(step) && [403, 404, 422].includes(e.status)) {
+                const touchedWorkflow = entries.some(x => /^\.github\/workflows\//.test(x.path));
+                if (touchedWorkflow && ['commit', 'dosyalar'].includes(step) && [403, 404, 422].includes(e.status)) {
                     ghLog('İpucu: workflow dosyası için token\'da "Workflows: Read and write" (klasik tokenda "workflow") izni gerekir.');
                 }
-            } finally { btn.disabled = false; }
+            } finally { ghSetBusy(false); }
             return pushOk;
         }
 
@@ -352,7 +457,8 @@ ${tsStep()}      - name: Web uygulamasını derle ve desktop/app içine koy
             }
             throw new Error('Derleme başlatılamadı (workflow dosyası henüz görünmedi). Birkaç saniye sonra tekrar dene.');
         }
-        async function publishDesktop() {
+        async function publishDesktop(btnId) {
+            if (ghBusy) { toast('⏳ Şu an bir GitHub işlemi devam ediyor…'); return; }
             const token = await loadGhToken();
             if (!token) { setBuildStep(2); return toast('Önce GitHub token\'ını kaydet'); }
             if (!/^[\w.-]+\/[\w.-]+$/.test((document.getElementById('ghRepo').value || '').trim())) { setBuildStep(2); document.getElementById('ghRepo').focus(); return toast('Depo adını "kullanici/depo" biçiminde yaz'); }
@@ -371,5 +477,5 @@ ${tsStep()}      - name: Web uygulamasını derle ve desktop/app içine koy
             if (!has(f, wf) || /^name: Masaüstü Programı Derle/.test(f[wf])) putFile(wf, makeDesktopWorkflow());
             renderFiles(); scheduleSave();
             setBuildStep(3);
-            await pushToGitHub({ desktop: true });
+            await pushToGitHub({ desktop: true, btnId: btnId || 'ghDesktopBtn' });
         }

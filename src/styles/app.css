@@ -135,6 +135,143 @@
         .viewport-phone   { width: 375px; height: 667px; max-width: 100%; max-height: 100%; border: 12px solid rgb(var(--vs-hover)); border-radius: 36px; }
         .viewport-tablet  { width: 600px; height: 720px; max-width: 100%; max-height: 100%; border: 12px solid rgb(var(--vs-hover)); border-radius: 24px; }
         .viewport-desktop { width: 100%; height: 100%; border: none; border-radius: 0; }
+        @keyframes csSpin { to { transform: rotate(360deg); } }
+        .cs-spin { display: inline-block; width: 0.9em; height: 0.9em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 9999px; animation: csSpin 0.75s linear infinite; vertical-align: -0.14em; flex-shrink: 0; }
+        #pvHeaderBar { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; padding: 6px 8px; background: rgb(var(--vs-header)); border-bottom: 1px solid rgb(var(--vs-border)); flex-shrink: 0; z-index: 10; }
+        #pvFileWrap { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; flex: 1 1 auto; }
+        #pvFileSelect { min-width: 0; max-width: 220px; background: rgb(var(--vs-bg)); color: #bae6fd; border: 1px solid rgb(var(--vs-border)); border-radius: 6px; padding: 3px 6px; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+        #pvFileLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #bae6fd; background: rgba(14,165,233,0.12); border: 1px solid rgba(14,165,233,0.35); border-radius: 6px; padding: 2px 7px; }
+        #ghLiveStatus { display: flex; align-items: center; gap: 8px; border-radius: 10px; padding: 8px 10px; font-size: 12px; line-height: 1.35; border: 1px solid transparent; }
+        #ghLiveStatus.hidden { display: none !important; }
+        #ghLiveStatus[data-state="running"] { background: rgba(14,165,233,0.14); border-color: rgba(56,189,248,0.45); color: #bae6fd; }
+        #ghLiveStatus[data-state="success"] { background: rgba(16,185,129,0.14); border-color: rgba(52,211,153,0.45); color: #a7f3d0; }
+        #ghLiveStatus[data-state="error"] { background: rgba(239,68,68,0.14); border-color: rgba(248,113,113,0.45); color: #fecaca; }
+        #ghLiveStatus[data-state="warn"] { background: rgba(245,158,11,0.14); border-color: rgba(251,191,36,0.45); color: #fde68a; }
+
+        /* ===== Modern tasarım sistemi & akordeon menüler ===== */
+        #tabContent-ai, #tabContent-apkBuilder { padding: 12px !important; gap: 10px; }
+        #tabContent-ai > * + *, #tabContent-apkBuilder > * + * { margin-top: 10px !important; }
+        .cs-acc {
+            background: rgb(var(--vs-sidebar));
+            border: 1px solid rgb(var(--vs-border));
+            border-radius: 14px;
+            overflow: hidden;
+            transition: border-color .18s ease, box-shadow .18s ease;
+        }
+        .cs-acc[open] {
+            border-color: rgba(96, 165, 250, 0.35);
+            box-shadow: 0 6px 22px -12px rgba(0, 0, 0, 0.6);
+        }
+        .cs-acc-hero {
+            background: linear-gradient(155deg, rgba(99, 102, 241, 0.14) 0%, rgb(var(--vs-sidebar)) 58%);
+            border-color: rgba(139, 92, 246, 0.38);
+        }
+        .cs-acc > summary {
+            list-style: none;
+            cursor: pointer;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 12px 14px;
+            font-size: 13px;
+            font-weight: 600;
+            color: #f1f5f9;
+            transition: background-color .15s ease;
+        }
+        .cs-acc > summary::-webkit-details-marker { display: none; }
+        .cs-acc > summary:hover { background: rgba(255, 255, 255, 0.03); }
+        .cs-acc > summary::after {
+            content: '›';
+            font-size: 18px;
+            line-height: 1;
+            color: #94a3b8;
+            transition: transform .18s ease, color .18s ease;
+            flex-shrink: 0;
+        }
+        .cs-acc[open] > summary::after { transform: rotate(90deg); color: #60a5fa; }
+        .cs-acc[open] > summary { border-bottom: 1px solid rgba(148, 163, 184, 0.12); }
+        .cs-acc-sum { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+        .cs-acc-title { display: flex; flex-direction: column; min-width: 0; }
+        .cs-acc-title > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cs-acc-meta { font-size: 11px; font-weight: 400; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .cs-acc-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+
+        /* Alt akordeon (nested seçenekler) */
+        .cs-sub {
+            background: rgba(2, 6, 23, 0.35);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .cs-sub > summary {
+            list-style: none;
+            cursor: pointer;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 11px;
+            font-size: 12px;
+            font-weight: 500;
+            color: #cbd5e1;
+        }
+        .cs-sub > summary::-webkit-details-marker { display: none; }
+        .cs-sub > summary:hover { background: rgba(255, 255, 255, 0.03); }
+        .cs-sub > summary::after {
+            content: '›';
+            font-size: 15px;
+            line-height: 1;
+            color: #64748b;
+            transition: transform .18s ease;
+            flex-shrink: 0;
+        }
+        .cs-sub[open] > summary::after { transform: rotate(90deg); color: #93c5fd; }
+        .cs-sub[open] > summary { border-bottom: 1px solid rgba(148, 163, 184, 0.12); }
+        .cs-sub-body { padding: 10px 11px; display: flex; flex-direction: column; gap: 8px; }
+
+        /* Modern 2-sütunlu seçenek ızgarası */
+        .cs-opt-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px 10px; }
+        .cs-opt-grid > label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 8px;
+            border-radius: 8px;
+            background: rgba(15, 23, 42, 0.55);
+            border: 1px solid rgba(148, 163, 184, 0.12);
+            font-size: 11px;
+            color: #cbd5e1;
+            cursor: pointer;
+        }
+        .cs-opt-grid > label:hover { border-color: rgba(96, 165, 250, 0.35); }
+        .cs-hint { font-size: 11px; line-height: 1.4; color: #94a3b8; }
+        .cs-chip {
+            padding: 4px 10px;
+            border-radius: 9999px;
+            background: rgba(30, 41, 59, 0.85);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            color: #e2e8f0;
+            font-size: 11px;
+            transition: background-color .15s, border-color .15s;
+        }
+        .cs-chip:hover { background: rgba(59, 130, 246, 0.22); border-color: rgba(96, 165, 250, 0.45); color: #fff; }
+        html[data-ui="night"] header.hdr-top { border-bottom-color: rgba(148, 163, 184, 0.14); }
+        html[data-ui="night"] #rightTabs { background: rgb(var(--vs-top)); border-bottom-color: rgba(148, 163, 184, 0.14); }
+        html[data-ui="night"] #tabContent-ai textarea,
+        html[data-ui="night"] #tabContent-ai input[type=text],
+        html[data-ui="night"] #tabContent-ai input[type=password],
+        html[data-ui="night"] #tabContent-ai input[type=url],
+        html[data-ui="night"] #tabContent-ai select,
+        html[data-ui="night"] #tabContent-apkBuilder input[type=text],
+        html[data-ui="night"] #tabContent-apkBuilder input[type=password],
+        html[data-ui="night"] #tabContent-apkBuilder input[type=number],
+        html[data-ui="night"] #tabContent-apkBuilder select {
+            border-color: rgba(148, 163, 184, 0.22);
+            border-radius: 9px;
+        }
 
         /* Mobilde kenar çubuğu üstte açılan panel, masaüstünde sabit */
         #sidebar { display: none; }

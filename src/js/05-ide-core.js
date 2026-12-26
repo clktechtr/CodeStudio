@@ -167,6 +167,46 @@
             }
         }
 
+        let lastPreviewLabel = '';
+        function updatePreviewFileBar(label) {
+            if (typeof label === 'string' && label) lastPreviewLabel = label;
+            const cur = lastPreviewLabel || (project && project.active) || '';
+            const lbl = document.getElementById('pvFileLabel');
+            const sel = document.getElementById('pvFileSelect');
+            const wrap = document.getElementById('pvFileWrap');
+            const htmls = project && project.files ? Object.keys(project.files).filter(n => extOf(n) === 'html').sort() : [];
+            if (wrap) wrap.title = cur ? 'Önizlemede açık: ' + cur : 'Önizlemede açık dosya';
+            if (sel && htmls.length > 1) {
+                sel.classList.remove('hidden');
+                if (lbl) lbl.classList.add('hidden');
+                const sig = htmls.join('\n');
+                if (sel.dataset.sig !== sig) {
+                    sel.dataset.sig = sig;
+                    sel.textContent = '';
+                    htmls.forEach(n => {
+                        const o = document.createElement('option');
+                        o.value = n;
+                        o.textContent = n;
+                        sel.appendChild(o);
+                    });
+                }
+                if (htmls.indexOf(cur) >= 0) sel.value = cur;
+                else if (project && htmls.indexOf(project.active) >= 0) sel.value = project.active;
+                else sel.value = htmls[0];
+            } else {
+                if (sel) sel.classList.add('hidden');
+                if (lbl) {
+                    lbl.classList.remove('hidden');
+                    lbl.textContent = cur || '—';
+                }
+            }
+        }
+        function pvSelectFile(name) {
+            if (!name || !has(project.files, name)) return;
+            switchFile(name);
+            runOrCompileCode({ manual: false });
+        }
+
         function switchFile(name) {
             if (!has(project.files, name)) return;
             project.active = name;
@@ -176,6 +216,11 @@
             updateCursorStats();
             $('langLabel').textContent = MODE_MAP[extOf(name)] || 'metin';
             scheduleSave();
+            if (extOf(name) === 'html' && lastPreviewLabel !== name) {
+                try { runOrCompileCode({ manual: false }); } catch (e) {}
+            } else {
+                updatePreviewFileBar();
+            }
         }
 
         // Tüm projeyi değiştirir (şablon, ZIP "yerine koy").
@@ -284,6 +329,7 @@
                 };
                 ex.appendChild(r);
             });
+            try { updatePreviewFileBar(); } catch (e) {}
         }
 
         /* ---------------- DİYALOG (prompt/confirm yerine; sandbox'lı ortamlarda da çalışır) ---------------- */
@@ -544,6 +590,7 @@
             if (plan.kind === 'web') {
                 if (pickedEl || pickMode) { pickedEl = null; pickMode = false; updatePickUi(); }   // önizleme yenilenince seçim geçersiz
                 lastSource = plan.html;
+                updatePreviewFileBar(plan.label);
                 previewPermit(lastSource);
                 $('appPreviewFrame').srcdoc = lastSource;
                 // Tam ekran açıksa onu da güncelle (kapalıyken ikinci kopya çalıştırılmaz)
@@ -853,7 +900,14 @@
             if (tabId === 'ai') { openAiDock(); return; }
             if (tabId === 'testRunner' || tabId === 'console' || tabId === 'net') { bpShow(tabId); return; }
             if (isMob()) { const m = document.body.dataset.m; if (m === 'code' || (m === 'ai' && tabId !== 'preview')) mSet('prev'); }
-            if (tabId === 'preview') setTimeout(nudgePreview, 60);
+            if (tabId === 'preview') {
+                if (extOf(project.active) === 'html' && lastPreviewLabel !== project.active) {
+                    try { runOrCompileCode({ manual: false }); } catch (e) {}
+                } else {
+                    try { updatePreviewFileBar(); } catch (e) {}
+                }
+                setTimeout(nudgePreview, 60);
+            }
             if (tabId === 'board') { try { wsBoardRender(); } catch (e) { console.warn(e); } }
             try { wsGmHi(tabId); } catch (e) {}
             ['preview', 'scene', 'gm', 'board', 'apkBuilder'].forEach(t => {

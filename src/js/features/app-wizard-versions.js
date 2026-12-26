@@ -97,7 +97,8 @@ ${build}      - uses: actions/upload-pages-artifact@v3
         uses: actions/deploy-pages@v4
 `;
         }
-        async function publishWeb() {
+        async function publishWeb(btnId) {
+            if (ghBusy) { toast('⏳ Şu an bir GitHub işlemi devam ediyor…'); return; }
             const token = await loadGhToken();
             if (!token) { setBuildStep(2); return toast('Önce GitHub token\'ını kaydet'); }
             if (!/^[\w.-]+\/[\w.-]+$/.test((document.getElementById('ghRepo').value || '').trim())) { setBuildStep(2); document.getElementById('ghRepo').focus(); return toast('Depo adını "kullanici/depo" biçiminde yaz'); }
@@ -110,14 +111,20 @@ ${build}      - uses: actions/upload-pages-artifact@v3
             else if (has(f, 'index.html')) mode = 'plain';
             else { setBuildStep(1); return toast('Projede yayınlanacak bir uygulama yok. Önce AI ile bir uygulama üret.'); }
             try { ensureDataImports(); ufEnsureImports(); rnEnsureImports(); mlEnsureImports(); thEnsureImports(); } catch (e) {}
-            await brandEnsure({ kind: 'web' });
-            await legalEnsure();
-            await wpEnsure();
-            const wf = '.github/workflows/pages.yml';
-            if (!has(f, wf) || /^name: Web Yayını/.test(f[wf])) putFile(wf, makePagesWorkflow(mode));
-            renderFiles(); scheduleSave();
             setBuildStep(3);
-            await pushToGitHub({ web: true });
+            const activeBtn = btnId || 'ghWebBtn';
+            try { ghSetBusy(true, activeBtn, 'Yayın dosyaları hazırlanıyor…'); ghStatus('running', 'Yayın dosyaları hazırlanıyor…'); } catch (e) {}
+            try {
+                await brandEnsure({ kind: 'web' });
+                await legalEnsure();
+                await wpEnsure();
+                const wf = '.github/workflows/pages.yml';
+                if (!has(f, wf) || /^name: Web Yayını/.test(f[wf])) putFile(wf, makePagesWorkflow(mode));
+                renderFiles(); scheduleSave();
+            } finally {
+                try { ghSetBusy(false); } catch (e) {}
+            }
+            await pushToGitHub({ web: true, btnId: activeBtn });
         }
 
         function wizSystem(type, vite, target) {
@@ -547,7 +554,8 @@ ${build}      - uses: actions/upload-pages-artifact@v3
             renderFiles(); scheduleSave();
             return true;
         }
-        async function oneClickBuild() {
+        async function oneClickBuild(btnId) {
+            if (ghBusy) { toast('⏳ Şu an bir GitHub işlemi devam ediyor…'); return; }
             await brandEnsure({ kind: 'apk' });
             const i = getApkInputs();
             if (!i) return setBuildStep(1);
@@ -556,5 +564,5 @@ ${build}      - uses: actions/upload-pages-artifact@v3
             if (!/^[\w.-]+\/[\w.-]+$/.test((document.getElementById('ghRepo').value || '').trim())) { setBuildStep(2); document.getElementById('ghRepo').focus(); return toast('Depo adını "kullanici/depo" biçiminde yaz'); }
             if (!apkPrepare(i)) return;
             setBuildStep(3);
-            await pushToGitHub();
+            await pushToGitHub({ btnId: btnId || 'ghOneClick' });
         }
